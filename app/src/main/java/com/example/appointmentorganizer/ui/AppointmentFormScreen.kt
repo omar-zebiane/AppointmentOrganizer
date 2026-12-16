@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -17,8 +19,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -26,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -39,23 +46,30 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.appointmentorganizer.data.Appointment
 import com.example.appointmentorganizer.data.Category
+import com.example.appointmentorganizer.data.ConflictChecker
 import com.example.appointmentorganizer.data.ReminderOption
 import com.example.appointmentorganizer.data.Status
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 
 // same screen for add and edit
@@ -63,19 +77,24 @@ import kotlinx.coroutines.launch
 fun AppointmentFormScreen(
     viewModel: AppointmentViewModel,
     appointmentId: Int, // -1 = new
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    initialDate: LocalDate? = null // when adding from the calendar
 ) {
     val isEdit = appointmentId != -1
-    val defaultStart = remember { LocalDateTime.now().plusHours(1).withMinute(0) }
+    // next full hour, e.g. 14:20 -> 15:00 (no leftover seconds)
+    val defaultStart = remember { LocalDateTime.now().plusHours(1).truncatedTo(ChronoUnit.HOURS) }
+    val upcoming by viewModel.upcoming.collectAsStateWithLifecycle()
 
     // rememberSaveable so the form doesn't reset when rotating
     var title by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(Category.DOCTOR) }
-    var date by rememberSaveable { mutableStateOf(defaultStart.toLocalDate()) }
+    var date by rememberSaveable { mutableStateOf(initialDate ?: defaultStart.toLocalDate()) }
     var time by rememberSaveable { mutableStateOf(defaultStart.toLocalTime()) }
     var status by rememberSaveable { mutableStateOf(Status.SCHEDULED) }
     var notes by rememberSaveable { mutableStateOf("") }
     var reminder by rememberSaveable { mutableStateOf(ReminderOption.FIFTEEN_MINUTES) }
+    var duration by rememberSaveable { mutableIntStateOf(30) }
+    var location by rememberSaveable { mutableStateOf("") }
     var loaded by rememberSaveable { mutableStateOf(!isEdit) }
     var titleError by rememberSaveable { mutableStateOf(false) }
 
@@ -85,6 +104,24 @@ fun AppointmentFormScreen(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
+    // what we'd save right now (also used to check for double bookings)
+    fun currentAppointment() = Appointment(
+        id = if (isEdit) appointmentId else 0,
+        title = title.trim(),
+        category = category,
+        dateTime = LocalDateTime.of(date, time),
+        status = status,
+        notes = notes.trim(),
+        reminder = reminder,
+        durationMinutes = duration,
+        location = location.trim()
+    )
+
+    // recalculated whenever the date, time, duration or the list changes
+    val conflicts = if (status == Status.SCHEDULED) {
+        ConflictChecker.conflictsFor(currentAppointment(), upcoming)
+    } else emptyList()
+
     fun saveAppointment() {
         if (title.isBlank()) {
             titleError = true
@@ -92,17 +129,7 @@ fun AppointmentFormScreen(
             scope.launch { scrollState.animateScrollTo(0) }
             return
         }
-        viewModel.save(
-            Appointment(
-                id = if (isEdit) appointmentId else 0,
-                title = title.trim(),
-                category = category,
-                dateTime = LocalDateTime.of(date, time),
-                status = status,
-                notes = notes.trim(),
-                reminder = reminder
-            )
-        )
+        viewModel.save(currentAppointment())
         onDone()
     }
 
@@ -117,6 +144,8 @@ fun AppointmentFormScreen(
                 status = it.status
                 notes = it.notes
                 reminder = it.reminder
+                duration = it.durationMinutes
+                location = it.location
             }
             loaded = true
         }
@@ -185,6 +214,29 @@ fun AppointmentFormScreen(
                 }
             }
 
+            DropdownField(
+                label = "Duration",
+                selected = duration,
+                options = durationOptions,
+                optionLabel = { durationLabel(it) },
+                onSelected = { duration = it }
+            )
+
+            // double booking warning (you can still save, sometimes it's on purpose)
+            if (conflicts.isNotEmpty()) {
+                ConflictWarning(conflicts)
+            }
+
+            OutlinedTextField(
+                value = location,
+                onValueChange = { location = it },
+                label = { Text("Location / address (optional)") },
+                placeholder = { Text("e.g. 12 Main St, Beirut") },
+                leadingIcon = { Icon(Icons.Default.Place, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             if (isEdit) {
                 DropdownField(
                     label = "Status",
@@ -204,7 +256,7 @@ fun AppointmentFormScreen(
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes (address, phone, what to bring...)") },
+                label = { Text("Notes (phone, what to bring...)") },
                 minLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -293,6 +345,38 @@ fun <T> DropdownField(
                         expanded = false
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConflictWarning(conflicts: List<Appointment>) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+            Icon(
+                Icons.Default.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    "Time conflict",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                conflicts.forEach {
+                    Text(
+                        "Overlaps with \"${it.title}\" (${it.dateTime.toLocalTime().pretty()}–${it.endTime.toLocalTime().pretty()}, ${it.dateTime.toLocalDate().pretty()})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
             }
         }
     }
