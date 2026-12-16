@@ -18,6 +18,14 @@ interface AppointmentDao {
     @Query("SELECT * FROM appointments WHERE status != 'SCHEDULED' ORDER BY dateTime DESC")
     fun getCompleted(): Flow<List<Appointment>>
 
+    // everything, for the calendar
+    @Query("SELECT * FROM appointments ORDER BY dateTime ASC")
+    fun getAll(): Flow<List<Appointment>>
+
+    // one-time read, for exporting a backup
+    @Query("SELECT * FROM appointments ORDER BY dateTime ASC")
+    suspend fun getAllOnce(): List<Appointment>
+
     @Query("SELECT * FROM appointments WHERE id = :id")
     suspend fun getById(id: Int): Appointment?
 

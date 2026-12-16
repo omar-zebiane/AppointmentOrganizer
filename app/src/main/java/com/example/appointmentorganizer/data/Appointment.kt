@@ -13,8 +13,14 @@ data class Appointment(
     val dateTime: LocalDateTime,
     val status: Status = Status.SCHEDULED,
     val notes: String = "",
-    val reminder: ReminderOption = ReminderOption.FIFTEEN_MINUTES
-)
+    val reminder: ReminderOption = ReminderOption.FIFTEEN_MINUTES,
+    // added in db version 2
+    val durationMinutes: Int = 30,
+    val location: String = ""
+) {
+    // used to check if two appointments overlap
+    val endTime: LocalDateTime get() = dateTime.plusMinutes(durationMinutes.toLong())
+}
 
 enum class Category(val label: String) {
     DOCTOR("Doctor"),

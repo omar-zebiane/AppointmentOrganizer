@@ -6,6 +6,9 @@ class AppointmentRepository(private val dao: AppointmentDao) {
 
     val upcoming: Flow<List<Appointment>> = dao.getUpcoming()
     val completed: Flow<List<Appointment>> = dao.getCompleted()
+    val all: Flow<List<Appointment>> = dao.getAll()
+
+    suspend fun getAllOnce(): List<Appointment> = dao.getAllOnce()
 
     suspend fun getById(id: Int): Appointment? = dao.getById(id)
 
