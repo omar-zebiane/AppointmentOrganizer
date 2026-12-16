@@ -57,7 +57,8 @@ object NotificationHelper {
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     "${appointment.category.label} - ${appointment.dateTime.pretty()}" +
-                            if (appointment.notes.isNotBlank()) "\n${appointment.notes}" else ""
+                            (if (appointment.location.isNotBlank()) "\n${appointment.location}" else "") +
+                            (if (appointment.notes.isNotBlank()) "\n${appointment.notes}" else "")
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)

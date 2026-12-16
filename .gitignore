@@ -17,3 +17,7 @@ local.properties
 # Android Studio / Kotlin
 .idea/
 .kotlin/
+# release signing, never commit these
+keystore.properties
+*.jks
+*.keystore
